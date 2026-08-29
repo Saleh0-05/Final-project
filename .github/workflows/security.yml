@@ -1,0 +1,90 @@
+name: Security Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  # Job 1: TruffleHog (Runs independently)
+  trufflehog-scan:
+    name: TruffleHog Secret Scan
+    runs-on: self-hosted
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog & Save Output
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" trufflesecurity/trufflehog:latest git file:///src --fail > trufflehog-report.txt 2>&1 || true
+
+      - name: Show TruffleHog Results
+        run: cat trufflehog-report.txt
+
+      - name: Upload TruffleHog Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trufflehog-report
+          path: trufflehog-report.txt
+
+  # Job 2: Hadolint (Runs independently)
+  hadolint-scan:
+    name: Hadolint Dockerfile Scan
+    runs-on: self-hosted
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Run Hadolint & Save Output
+        continue-on-error: true
+        run: |
+          docker run --rm -i hadolint/hadolint < Dockerfile > hadolint-report.txt 2>&1 || true
+
+      - name: Show Hadolint Results
+        run: cat hadolint-report.txt
+
+      - name: Upload Hadolint Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: hadolint-report
+          path: hadolint-report.txt
+
+  # Job 3: Bandit (Runs independently)
+  bandit-scan:
+    name: Bandit Python SAST Scan
+    runs-on: self-hosted
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Bandit
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install bandit
+
+      - name: Run Bandit & Save Output
+        continue-on-error: true
+        run: |
+          bandit -r . -f txt -o bandit-report.txt || true
+
+      - name: Show Bandit Results
+        run: cat bandit-report.txt
+
+      - name: Upload Bandit Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report
+          path: bandit-report.txt
