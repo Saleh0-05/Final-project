@@ -1,16 +1,13 @@
-name: Build and Push to GHCR
+name: Build, Push to GHCR, and Deploy
 
 on:
   push:
     branches:
       - main
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
 jobs:
   build-and-push:
+    name: Build and Push Docker Image
     runs-on: self-hosted
     permissions:
       contents: read
@@ -30,14 +27,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=latest
-            type=sha
+      - name: Downcase repository name for image tag
+        run: |
+          echo "IMAGE_TAG=ghcr.io/$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]'):latest" >> $GITHUB_ENV
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
@@ -45,10 +37,20 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ env.IMAGE_TAG }}
 
-      - name: Pull and Redeploy with Docker Compose
+  deploy:
+    name: Pull from GHCR and Deploy
+    needs: build-and-push
+    runs-on: self-hosted
+
+    steps:
+      - name: Log in to GitHub Container Registry locally
         run: |
-          docker compose -f /home/aau/Desktop/saleh/docker-compose.yaml pull
-          docker compose -f /home/aau/Desktop/saleh/docker-compose.yaml up -d --remove-orphans
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Deploy with Docker Compose
+        run: |
+          cd /home/aau/Desktop/saleh
+          docker compose pull backend
+          docker compose up -d --remove-orphans backend
